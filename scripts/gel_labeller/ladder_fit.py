@@ -126,6 +126,9 @@ def call_ladder(a: np.ndarray, lane: dict, ladder: Ladder, d: float,
                 y_start: float, y_end: float) -> dict:
     """Return {'bands': {bp: {'y':..,'status':..}}, 'flags': [...], 'merged': [...]}."""
     ys = np.arange(y_start, y_end, 1.0)
+    if len(ys) < 3:
+        return dict(bands={int(s): dict(y=None, status="missing") for s in ladder.sizes},
+                    flags=["No run region below the wells: the ladder cannot be read."], merged=[])
     prof, cands = _candidates(a, lane, ys, d)
     sig = ndi.gaussian_filter1d(prof, 1.0)
     flags: list[str] = []

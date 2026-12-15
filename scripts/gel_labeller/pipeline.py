@@ -147,7 +147,11 @@ def detect(images: list[str], plate_map: str, ladder_spec: str, names: list[str]
             ", ".join(f"row {r['index']} {r['n_wells']} wells" for r in rws))
         gels.append(dict(index=gi + 1, name=name, image=os.path.abspath(path), invert=invert,
                          size=[int(a.shape[1]), int(a.shape[0])], box=[int(v) for v in box], rows=rws))
-    review = map_lanes(gels, entries, kind)
+    review = [f"{g['name']} row {r['index']}: the gel area ends at or above the lanes' start "
+              f"(y {r['y_end']:.0f} <= {r['y_start']:.0f}), so there is no run region to read. "
+              "Check the comb row and the image crop."
+              for g in gels for r in g["rows"] if r["y_end"] - r["y_start"] < 3]
+    review += map_lanes(gels, entries, kind)
     review += check_ladders(gels)
     review += _call_all_ladders(gels, lad)
     return dict(

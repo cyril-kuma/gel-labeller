@@ -77,3 +77,9 @@ The ladder definitions and band assignment (synthetic lanes) are tested without 
 ```bash
 python3 tests/test_ladders.py
 ```
+
+The crash-guard tests use synthetic images and need no fixtures:
+
+```bash
+python3 tests/test_crash_guards.py
+```

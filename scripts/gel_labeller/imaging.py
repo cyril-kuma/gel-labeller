@@ -10,6 +10,10 @@ from PIL import Image
 from scipy import ndimage as ndi
 
 SATURATED = 253.5
+# A gel box smaller than this fraction of the image is not the gel: on a
+# picture cropped tight to the gel the largest bright region is a block of
+# bands, not the gel against a dark surround.
+MIN_GEL_FRACTION = 0.3
 
 
 def load_gray(path: str, invert: bool = False) -> np.ndarray:
@@ -42,18 +46,27 @@ def otsu(values: np.ndarray) -> float:
 
 
 def gel_box(a: np.ndarray) -> tuple[int, int, int, int]:
-    """Bounding box (x0, y0, x1, y1) of the gel: the largest bright region."""
+    """Bounding box (x0, y0, x1, y1) of the gel: the largest bright region.
+
+    Falls back to the whole image when no such region is found, or when the
+    region is too small to be the gel (a tightly cropped picture)."""
+    h, w = a.shape
+    whole = (0, 0, w, h)
     s = ndi.gaussian_filter(a, 6)
     mask = s > otsu(s)
     lab, n = ndi.label(mask)
     if n == 0:
-        h, w = a.shape
-        return 0, 0, w, h
+        return whole
     sizes = ndi.sum(mask, lab, range(1, n + 1))
     keep = lab == (int(np.argmax(sizes)) + 1)
     rows = np.where(keep.mean(axis=1) > 0.3)[0]
     cols = np.where(keep.mean(axis=0) > 0.3)[0]
-    return int(cols[0]), int(rows[0]), int(cols[-1]) + 1, int(rows[-1]) + 1
+    if len(rows) == 0 or len(cols) == 0:
+        return whole
+    x0, y0, x1, y1 = int(cols[0]), int(rows[0]), int(cols[-1]) + 1, int(rows[-1]) + 1
+    if (x1 - x0) * (y1 - y0) < MIN_GEL_FRACTION * w * h:
+        return whole
+    return x0, y0, x1, y1
 
 
 def lane_profile(a: np.ndarray, x0: float, y0: float, slant: float,

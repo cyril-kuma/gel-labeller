@@ -68,6 +68,10 @@ def lane_strips(g: dict, row: dict, out_path: str, calls: list[dict] | None = No
     ys = np.arange(row["y_start"] - 0.4 * dd, row["y_end"], 1.0)
     lanes = [ln for ln in row["lanes"] if ln.get("type") != "unloaded" or ln.get("ladder_like")]
     W = int(round(dd))
+    if not lanes or len(ys) == 0:
+        # nothing to cut out (no lanes, or no run region below the wells)
+        Image.new("RGB", (400, 60), "white").save(out_path)
+        return out_path
     blocks = []
     for ln in lanes:
         xs = ln["x0"] + ln["slant"] * (ys - ln["y0"])
