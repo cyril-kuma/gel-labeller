@@ -85,3 +85,9 @@ HyperLadder 1kb calls on published CC BY figures (ladder level, without `detect`
 ```bash
 LADDER_FIXTURES=/path/to/figures python3 tests/test_ladders_published.py
 ```
+
+The crash-guard tests use synthetic images and need no fixtures:
+
+```bash
+python3 tests/test_crash_guards.py
+```

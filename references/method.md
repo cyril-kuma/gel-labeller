@@ -4,7 +4,7 @@ This is the reasoning behind each step, so a result that looks wrong can be trac
 
 ## 1. Gel, combs and wells (`detect.py`)
 
-The gel is the largest bright region of the image (Otsu threshold on a smoothed copy). Comb rows are found by projecting horizontal-gradient energy along slightly tilted lines (−6° to +6°): a comb is the only feature that gives a strong, sharply periodic signal across the gel. A candidate row is kept only if the intensity profile along it repeats with an autocorrelation of at least 0.7.
+The gel is the largest bright region of the image (Otsu threshold on a smoothed copy). If no such region is found, or it covers less than 30 % of the image (a picture cropped tight to the gel, where the largest bright region is a block of bands), the whole image is used. Comb rows are found by projecting horizontal-gradient energy along slightly tilted lines (−6° to +6°): a comb is the only feature that gives a strong, sharply periodic signal across the gel. A candidate row is kept only if the intensity profile along it repeats with an autocorrelation of at least 0.7.
 
 Along each comb, the well spacing comes from the autocorrelation peak, and a regular grid is fitted to the dark wells. The wells kept are the longest unbroken run of grid points where the well is darker than the gaps either side. Their x positions are refitted as a straight line, since a comb is rigid. A well's vertical centre is the darkness-weighted centroid, because wells often show as two dark bars.
 
