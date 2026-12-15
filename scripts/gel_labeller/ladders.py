@@ -39,6 +39,21 @@ class Ladder:
         return sorted([s for s in self.reference if self.ng[s] >= 0.9 * top], reverse=True)
 
     @property
+    def anchors_outweigh_neighbours(self) -> bool:
+        """True when every anchor carries at least twice the DNA of the bands
+        next to it, so its brightness alone tells it from them (HyperLadder
+        50bp: 1000 and 300 bp, 100 ng, next to 20 to 40 ng bands). Not so for
+        HyperLadder 1kb, whose 10037 and 1000 bp (100 ng) sit next to 80 ng
+        bands: a call one band off is then just as bright, so it is checked
+        against the lane profile like an anchor_bands ladder."""
+        for a in self.primary:
+            i = self.sizes.index(a)
+            nb = [self.ng[self.sizes[j]] for j in (i - 1, i + 1) if 0 <= j < len(self.sizes)]
+            if nb and self.ng[a] < 2 * max(nb):
+                return False
+        return True
+
+    @property
     def anchor_pool(self) -> int:
         """How many of the brightest peaks to search for the anchors: every band
         at least as heavy as the lightest anchor, plus two spare."""

@@ -278,7 +278,8 @@ def call_ladder(a: np.ndarray, lane: dict, ladder: Ladder, d: float,
     ordered = [pos[s] for s in sizes if s in pos and status[s] != "merged"]
     if any(b <= a_ for a_, b in zip(ordered, ordered[1:])):
         flags.append("Band order is not monotonic; check this ladder by eye.")
-    if ladder.anchors:
+    # also HyperLadder 1kb: its anchors are no brighter than a band one off
+    if ladder.anchors or not ladder.anchors_outweigh_neighbours:
         stray, between = _unmatched(ys, prof, d, pk, pos, status, extent, prim[-1])
         why = []
         if stray:
