@@ -1,0 +1,4 @@
+# Private working records (task notes, downloads, backups); never published.
+data/
+.DS_Store
+__pycache__/
