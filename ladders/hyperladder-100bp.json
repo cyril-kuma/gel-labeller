@@ -1,0 +1,28 @@
+{
+  "id": "hyperladder-100bp",
+  "name": "HyperLadder 100bp",
+  "aliases": ["hyperladder 100", "hl100"],
+  "manufacturer": "Meridian Bioscience (Bioline)",
+  "catalogue_numbers": {
+    "BIO-33056": "100 lanes",
+    "BIO-33029": "200 lanes",
+    "BIO-33030": "500 lanes"
+  },
+  "load_volume_ul": 5,
+  "recommended_gel": "2% (w/v) agarose",
+  "bands": [
+    {"bp": 1013, "ng": 100},
+    {"bp": 900, "ng": 90},
+    {"bp": 800, "ng": 80},
+    {"bp": 700, "ng": 70},
+    {"bp": 600, "ng": 60},
+    {"bp": 500, "ng": 50},
+    {"bp": 400, "ng": 40},
+    {"bp": 300, "ng": 60, "doublet": true, "note": "300/311 bp doublet, 30 + 30 ng; runs as one band and is calibrated as 300 bp"},
+    {"bp": 200, "ng": 20},
+    {"bp": 100, "ng": 40}
+  ],
+  "reference_bands": [1013, 300],
+  "anchor_bands": [1013, 300],
+  "source": "Product insert PI-50091 V5 band chart (2% agarose in TBE, 5 ul per lane, ethidium bromide), https://www.meridianbioscience.com/uploads/ls-uploads/bioline/pm-phg/pi-50091_hyperladder_100bp_v5.pdf, and https://www.bioline.com/hyperladder-100bp.html"
+}

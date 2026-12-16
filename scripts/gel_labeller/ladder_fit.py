@@ -5,8 +5,9 @@ Method
    derivative, which also picks up faint bands sitting on a shoulder). A
    candidate must show up in both the left and right halves of the lane,
    which rejects dust specks.
-2. Anchor on the two brightest bands, which must be the ladder's primary
-   reference bands (for HyperLadder 50bp: 1000 and 300 bp, 100 ng each).
+2. Anchor on the ladder's primary bands, picked from the brightest peaks
+   (for HyperLadder 50bp: 1000 and 300 bp, 100 ng each; for HyperLadder
+   100bp: 1013 bp and the 300/311 bp doublet, set by anchor_bands).
 3. Place any other reference band (2000 bp for HyperLadder 50bp) from the
    strong candidates in the window where it must fall.
 4. Between consecutive anchors, try every order-preserving assignment of
@@ -14,7 +15,17 @@ Method
    smoothest size curve (quadratic in log bp) using clear peaks.
 5. Beyond the outermost anchors, walk outward one band at a time.
 6. If the smallest bands are not found and the last band found is broad,
-   they are reported as merged with it (for example "100/50").
+   they are reported as merged with it (for example "100/50"), unless that
+   band is a doublet in the ladder JSON, which is broad anyway.
+7. For a ladder with anchor_bands, the anchors are picked by band count,
+   which a shifted pair can also match, for example when bands are narrow
+   compared with the gaps between them, or on a short run with broad bands
+   where 1013 and 900 bp run together. The call is flagged for review when
+   a clear peak down to the lower anchor has no size, or a detected band
+   sits where the profile shows no band (between two). This catches many
+   shifts but not all: interpolated bands are not checked, nor are peaks
+   below the lower anchor. The magnified ladder image (qc/ladders_<gel>.png)
+   must be checked by eye before any sizes from such a ladder are trusted.
 """
 from __future__ import annotations
 
@@ -94,6 +105,23 @@ def _assign_segment(cands, slots, ends, gap, pnorm, context=()):
     return best[1]
 
 
+def _unmatched(ys, prof, d, pk, pos, status, extent, lowest):
+    """Clear peaks down to the `lowest` anchor that carry no size, and detected
+    bands sitting where the profile is not concave, i.e. between two bands."""
+    tol = max(2.0, d / 12)
+    clear = [s for s in pos if status[s] in ("anchor", "detected")]
+
+    def on_band(y):
+        return any(extent[s][0] - tol <= y <= extent[s][1] + tol if status[s] == "anchor"
+                   else abs(y - pos[s]) <= tol for s in clear)
+
+    stray = [float(ys[i]) for i in pk if ys[i] <= extent[lowest][1] + tol and not on_band(ys[i])]
+    d2 = _d2(prof, d)
+    between = sorted((s for s in clear if status[s] == "detected"
+                      and d2[int(np.argmin(np.abs(ys - pos[s])))] <= 0), reverse=True)
+    return stray, between
+
+
 def call_ladder(a: np.ndarray, lane: dict, ladder: Ladder, d: float,
                 y_start: float, y_end: float) -> dict:
     """Return {'bands': {bp: {'y':..,'status':..}}, 'flags': [...], 'merged': [...]}."""
@@ -111,7 +139,7 @@ def call_ladder(a: np.ndarray, lane: dict, ladder: Ladder, d: float,
     pk, _ = find_peaks(sig, prominence=0.05 * span, distance=max(4, int(d / 6)))
     prim = ladder.primary                     # e.g. [1000, 300]
     need = len(prim)
-    order = sorted(pk, key=lambda i: -sig[i])[:need + 2]
+    order = sorted(pk, key=lambda i: -sig[i])[:ladder.anchor_pool]
     best = None
     for combo in itertools.combinations(order, need):
         combo = sorted(combo)
@@ -125,7 +153,10 @@ def call_ladder(a: np.ndarray, lane: dict, ladder: Ladder, d: float,
                          and c[1] > 0.3 * pnorm])
             err += abs(got_n - exp_n)
         bright = sum(sig[i] for i in combo)
-        key = (max(0, err - 2), -bright, err)
+        # equal-top-load anchors are the brightest peaks, so brightness decides
+        # within a small count error; explicit anchor_bands need not be the
+        # brightest, so the band count between them decides first
+        key = (err, -bright, err) if ladder.anchors else (max(0, err - 2), -bright, err)
         if best is None or key < best[0]:
             best = (key, pos_)
     if best is None:
@@ -232,7 +263,7 @@ def call_ladder(a: np.ndarray, lane: dict, ladder: Ladder, d: float,
         w_last = _fwhm(ys, sig, pos[smallest])
         w_prev = _fwhm(ys, sig, pos[prev])
         missing = [s for s in sizes if s < smallest]
-        if w_last > 1.35 * w_prev:
+        if w_last > 1.35 * w_prev and smallest not in ladder.doublets:
             merged = [smallest] + missing
             for s in missing:
                 pos[s], status[s] = pos[smallest], "merged"
@@ -247,6 +278,16 @@ def call_ladder(a: np.ndarray, lane: dict, ladder: Ladder, d: float,
     ordered = [pos[s] for s in sizes if s in pos and status[s] != "merged"]
     if any(b <= a_ for a_, b in zip(ordered, ordered[1:])):
         flags.append("Band order is not monotonic; check this ladder by eye.")
+    if ladder.anchors:
+        stray, between = _unmatched(ys, prof, d, pk, pos, status, extent, prim[-1])
+        why = []
+        if stray:
+            why.append(f"{len(stray)} clear band(s) down to the {prim[-1]} bp anchor have no size")
+        if between:
+            why.append(", ".join(f"{s} bp" for s in between) + " placed between bands")
+        if why:
+            flags.append("Reference bands may be on the wrong bands (" + "; ".join(why) +
+                         "); check this ladder by eye.")
     interp = [s for s in sizes if status[s] == "interpolated"]
     if interp:
         flags.append("Placed by interpolation (no clear band): " + ", ".join(f"{s} bp" for s in interp) + ".")
@@ -255,16 +296,20 @@ def call_ladder(a: np.ndarray, lane: dict, ladder: Ladder, d: float,
 
 
 class Calibration:
-    """Migration distance (from the well) to size, from one ladder lane."""
+    """Migration distance (from the well) to size, from one ladder lane.
+    bottom_bp is the band furthest from the well that the calibration uses,
+    i.e. the smallest band actually sized on this lane."""
 
     def __init__(self, ladder_call: dict, y_well: float):
-        pts = sorted([(b["y"] - y_well, np.log10(int(s))) for s, b in ladder_call["bands"].items()
+        pts = sorted([(b["y"] - y_well, int(s)) for s, b in ladder_call["bands"].items()
                       if b["y"] is not None and b["status"] in ("anchor", "detected", "interpolated")])
         m = np.array([p[0] for p in pts])
-        l = np.array([p[1] for p in pts])
+        bp = np.array([p[1] for p in pts])
         keep = np.concatenate([[True], np.diff(m) > 0.5])
-        m, l = m[keep], l[keep]
+        m, bp = m[keep], bp[keep]
+        l = np.log10(bp)
         self.m_min, self.m_max = float(m.min()), float(m.max())
+        self.bottom_bp = int(bp[-1])
         self.f = PchipInterpolator(m, l, extrapolate=False)
         self.lo = np.polyfit(m[:3], l[:3], 1)
         self.hi = np.polyfit(m[-3:], l[-3:], 1)

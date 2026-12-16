@@ -202,7 +202,7 @@ def _set_merge(call: dict, lad, merge: bool) -> None:
         return
     smallest = min(found)
     below = [s for s in lad.sizes if s < smallest]
-    if merge and below:
+    if merge and below and smallest not in lad.doublets:
         for s in below:
             bands[s] = dict(y=bands[smallest]["y"], status="merged")
         call["merged"] = [smallest] + below
@@ -236,21 +236,24 @@ def row_calibrations(g: dict) -> dict[int, list[tuple[int, Calibration]]]:
     return out
 
 
-def size_at(cals: list[tuple[int, Calibration]], lane_index: int, mig: float) -> tuple[float | None, bool]:
+def size_at(cals: list[tuple[int, Calibration]], lane_index: int,
+            mig: float) -> tuple[float | None, bool, int | None]:
+    """Size at a migration distance, whether it is inside the ladder range, and
+    the smallest ladder band that range reaches down to."""
     if not cals:
-        return None, False
+        return None, False, None
     if len(cals) == 1:
         c = cals[0][1]
-        return 10 ** c.log_bp(mig), c.in_range(mig)
+        return 10 ** c.log_bp(mig), c.in_range(mig), c.bottom_bp
     left = [c for c in cals if c[0] <= lane_index]
     right = [c for c in cals if c[0] >= lane_index]
     kl, cl = (left[-1] if left else cals[0])
     kr, cr = (right[0] if right else cals[-1])
     if kl == kr:
-        return 10 ** cl.log_bp(mig), cl.in_range(mig)
+        return 10 ** cl.log_bp(mig), cl.in_range(mig), cl.bottom_bp
     f = (lane_index - kl) / (kr - kl)
     lb = (1 - f) * cl.log_bp(mig) + f * cr.log_bp(mig)
-    return 10 ** lb, cl.in_range(mig) or cr.in_range(mig)
+    return 10 ** lb, cl.in_range(mig) or cr.in_range(mig), max(cl.bottom_bp, cr.bottom_bp)
 
 
 NO_BAND = "No band"
@@ -315,9 +318,10 @@ def analyse(layout: dict, min_product: float = DEFAULTS["min_product"],
                 bands, ignored = [], []
                 for b in found:
                     mig = b["y"] - ln["well_y"]
-                    bp, inr = size_at(cals, ln["index"], mig)
+                    bp, inr, bottom = size_at(cals, ln["index"], mig)
                     b["bp"] = None if bp is None else float(bp)
                     b["in_range"] = inr
+                    b["bottom_bp"] = bottom
                     if b["width"] > 1.0 * d:
                         continue                      # smear or background, not a band
                     b["lateral"] = lateral(a, ln, d, b["y"], b["width"])
@@ -339,11 +343,15 @@ def analyse(layout: dict, min_product: float = DEFAULTS["min_product"],
                                              expected=expected or {}))
 
 
-def _fmt_bp(bp, inr, lad):
+def _fmt_bp(b, lad):
+    """Size label for a sample band. Below the ladder range it is "<N", where N
+    is the smallest ladder band actually used for sizing, not the smallest band
+    on the ladder chart; the band's bp stays an extrapolated estimate."""
+    bp = b["bp"]
     if bp is None:
         return "?"
-    if not inr:
-        return f">{lad.sizes[0]}" if bp > lad.sizes[0] else f"<{lad.sizes[-1] if lad.sizes else 50}"
+    if not b["in_range"]:
+        return f">{lad.sizes[0]}" if bp > lad.sizes[0] else f"<{b['bottom_bp']}"
     return f"{int(round(bp, -1 if bp >= 100 else 0))}"
 
 
@@ -362,7 +370,7 @@ def _lane_result(g, row, ln, bands, ignored, noise, beta, side, borrowed, min_pr
     big_ignored = [b for b in ignored if b["snr"] >= band_snr and b["bp"] and b["bp"] >= min_product]
     if big_ignored:
         flags.append("Ignored a spot that does not span the lane (dust, a streak or ladder bleed) at " +
-                     ", ".join(_fmt_bp(b["bp"], b["in_range"], lad) + " bp" for b in big_ignored) + ".")
+                     ", ".join(_fmt_bp(b, lad) + " bp" for b in big_ignored) + ".")
     if ln["type"] == "nc" and call != NO_BAND:
         flags.append("Band in negative control: check for contamination.")
     if main is not None and call != NO_BAND and not main["in_range"]:
@@ -384,13 +392,13 @@ def _lane_result(g, row, ln, bands, ignored, noise, beta, side, borrowed, min_pr
         sample=ln.get("sample", ""), replicate=ln.get("replicate"), target=ln.get("target"),
         type=ln.get("type"), label=ln.get("label"),
         call=call if ln.get("type") not in ("empty", "unloaded") or call != NO_BAND else NO_BAND,
-        size_bp=(_fmt_bp(main["bp"], main["in_range"], lad) if main and call != NO_BAND else ""),
+        size_bp=(_fmt_bp(main, lad) if main and call != NO_BAND else ""),
         size_value=(round(main["bp"]) if main and call != NO_BAND and main["bp"] else None),
         snr=(round(main["snr"], 1) if main else None),
         intensity=(round(main["volume"], 1) if main and call != NO_BAND else None),
-        other_bands="; ".join(_fmt_bp(b["bp"], b["in_range"], lad) + f" ({b['grade']})"
+        other_bands="; ".join(_fmt_bp(b, lad) + f" ({b['grade']})"
                               for b in sorted(others, key=lambda b: -b["bp"])),
-        low_mw="; ".join(_fmt_bp(b["bp"], b["in_range"], lad) + f" ({b['grade']})" for b in low),
+        low_mw="; ".join(_fmt_bp(b, lad) + f" ({b['grade']})" for b in low),
         expected_bp=exp,
         flags=" ".join(flags),
         band_y=(round(main["y"], 1) if main and call != NO_BAND else None),

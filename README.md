@@ -34,6 +34,8 @@ python3 -m gel_labeller ladders                          # ladders the tool know
 python3 -m gel_labeller run ...                          # detect and render without stopping
 ```
 
+Ladders: HyperLadder 50bp (the default) and HyperLadder 100bp (`--ladder hyperladder-100bp` or a BIO-33056/33029/33030 catalogue number). HyperLadder 100bp has not been checked on a real gel yet: its 200 and 100 bp bands may be reported missing, and sample bands below 300 bp then show as "<300": a size below the smallest detected ladder band shows as "<N", where N is that band. The number stored for it (`size_value` in `calls.json`) is only an extrapolated estimate, so read those bands from the gel. It can also put the whole ladder on the wrong bands: when its bands are narrow compared with the gaps between them (sharp bands, or a long, well-resolved run such as a good 2% gel), and on short runs with broad bands, where 1013 and 900 bp run together. The review list warning "Reference bands may be on the wrong bands" catches many of these shifts, but not all, so whenever HyperLadder 100bp is used, check `qc/ladders_<gel>.png` by eye before trusting any sizes. Expect the warning on many gels until the ladder is tuned on a real one.
+
 ## Plate map
 
 The recommended layout has one row per lane:
@@ -68,4 +70,10 @@ The test gels are research data and are not in this repository. With a local fol
 
 ```bash
 GEL_FIXTURES=/path/to/fixtures python3 tests/test_gels.py
+```
+
+The ladder definitions and band assignment (synthetic lanes) are tested without images:
+
+```bash
+python3 tests/test_ladders.py
 ```

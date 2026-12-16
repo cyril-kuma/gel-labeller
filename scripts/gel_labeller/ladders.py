@@ -21,6 +21,8 @@ class Ladder:
     sizes: list[int]                     # largest first
     ng: dict[int, float]
     reference: list[int]                 # brightest first
+    anchors: list[int] = field(default_factory=list)   # explicit anchor bands, if given
+    doublets: set[int] = field(default_factory=set)     # bands that are two co-migrating fragments
     manufacturer: str = ""
     catalogue_numbers: dict = field(default_factory=dict)
     source: str = ""
@@ -29,9 +31,19 @@ class Ladder:
 
     @property
     def primary(self) -> list[int]:
-        """Reference bands with the highest load: used as anchors."""
+        """Anchor bands: `anchor_bands` from the JSON when given, otherwise the
+        reference bands with the highest load."""
+        if self.anchors:
+            return sorted(self.anchors, reverse=True)
         top = max(self.ng[s] for s in self.reference)
         return sorted([s for s in self.reference if self.ng[s] >= 0.9 * top], reverse=True)
+
+    @property
+    def anchor_pool(self) -> int:
+        """How many of the brightest peaks to search for the anchors: every band
+        at least as heavy as the lightest anchor, plus two spare."""
+        floor = min(self.ng[s] for s in self.primary)
+        return len([s for s in self.sizes if self.ng[s] >= floor]) + 2
 
     def describe(self) -> str:
         parts = [self.name]
@@ -49,6 +61,8 @@ def _from_json(d: dict) -> Ladder:
         sizes=[int(b["bp"]) for b in bands],
         ng={int(b["bp"]): float(b.get("ng", 0)) for b in bands},
         reference=[int(s) for s in d.get("reference_bands", [])],
+        anchors=[int(s) for s in d.get("anchor_bands", [])],
+        doublets={int(b["bp"]) for b in bands if b.get("doublet")},
         manufacturer=d.get("manufacturer", ""),
         catalogue_numbers=d.get("catalogue_numbers", {}),
         source=d.get("source", ""),
@@ -90,7 +104,9 @@ def load(spec: str, catalogue: str | None = None, lot: str | None = None) -> Lad
                              f"Add a JSON file to {LADDER_DIR} for a new one.")
     lad.catalogue = catalogue
     lad.lot = lot
+    if any(s not in lad.ng for s in lad.anchors):
+        raise SystemExit(f"Ladder {lad.name}: every anchor_bands size must be one of its bands.")
     if len(lad.primary) < 2:
-        raise SystemExit(f"Ladder {lad.name} needs at least two equally bright reference bands "
-                         f"(reference_bands with the highest ng) to anchor band assignment.")
+        raise SystemExit(f"Ladder {lad.name} needs at least two anchor bands: two equally bright "
+                         f"reference bands (reference_bands with the highest ng) or anchor_bands.")
     return lad
