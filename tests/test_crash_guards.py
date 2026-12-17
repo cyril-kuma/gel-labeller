@@ -13,8 +13,8 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
 
-from gel_labeller import imaging, ladders, qc  # noqa: E402
-from gel_labeller.ladder_fit import call_ladder  # noqa: E402
+from gel_labeller import imaging, ladders, pipeline, qc, render, report  # noqa: E402
+from gel_labeller.ladder_fit import call_ladder, has_run_region  # noqa: E402
 
 
 def _cropped_bands(h=240, w=300):
@@ -32,11 +32,14 @@ def test_gel_box_cropped_bands_falls_back_to_whole_image():
     assert imaging.gel_box(a) == (0, 0, a.shape[1], a.shape[0])
 
 
-def test_gel_box_small_region_falls_back_to_whole_image():
-    # one bright block that passes the row and column tests but is 25 % of the image
-    a = np.full((300, 400), 20.0)
-    a[75:225, 100:300] = 230.0
-    assert imaging.gel_box(a) == (0, 0, 400, 300)
+def test_gel_box_small_gel_in_large_frame_keeps_its_box():
+    # a 700x600 gel on a dark surround in a 1600x1200 frame (about 22 % of the
+    # image) is the gel: only an empty selection falls back to the whole image
+    a = np.full((1200, 1600), 5.0)
+    a[300:900, 450:1150] = 120.0
+    x0, y0, x1, y1 = imaging.gel_box(a)
+    assert abs(x0 - 450) <= 12 and abs(x1 - 1150) <= 12
+    assert abs(y0 - 300) <= 12 and abs(y1 - 900) <= 12
 
 
 def test_gel_box_gel_on_dark_surround_unchanged():
@@ -61,7 +64,7 @@ def test_call_ladder_empty_run_region():
     lad = ladders.load("hyperladder-50bp")
     call = call_ladder(a, row["lanes"][0], lad, row["spacing"], row["y_start"], row["y_end"])
     assert all(b["y"] is None for b in call["bands"].values())
-    assert any("No run region" in f for f in call["flags"])
+    assert any("not read" in f for f in call["flags"])
 
 
 def test_lane_strips_empty_run_region():
@@ -74,6 +77,96 @@ def test_lane_strips_empty_run_region():
         g = dict(name="Gel 1", image=img, invert=False, box=[0, 0, a.shape[1], a.shape[0]], rows=[row])
         out = qc.lane_strips(g, row, os.path.join(tmp, "lanes.png"))
         assert os.path.exists(out)
+
+
+def _gel_with_unread_row():
+    """A layout whose only comb row has no run region: one ladder lane and two
+    sample lanes."""
+    row = _empty_row()
+    row["lanes"] += [
+        dict(index=2, well=2, type="sample", sample="S1", label="S1", target="T", replicate="1",
+             well_x=100.0, well_y=100.0, x0=100.0, y0=100.0, slant=0.0),
+        dict(index=3, well=3, type="nc", sample="NC", label="NC", target="T", replicate="1",
+             well_x=140.0, well_y=100.0, x0=140.0, y0=100.0, slant=0.0)]
+    return row
+
+
+def test_shared_run_region_condition():
+    assert not has_run_region(132.0, 70.0)
+    assert not has_run_region(100.0, 102.9)
+    assert has_run_region(100.0, 103.0)
+    assert not has_run_region(_empty_row())
+
+
+def test_analyse_unread_row_is_not_read_not_no_band():
+    import json
+    a = _cropped_bands()
+    row = _gel_with_unread_row()
+    with tempfile.TemporaryDirectory() as tmp:
+        img = os.path.join(tmp, "gel.png")
+        from PIL import Image
+        Image.fromarray(a.astype(np.uint8)).save(img)
+        g = dict(name="Gel 1", image=img, invert=False, box=[0, 0, a.shape[1], a.shape[0]], rows=[row])
+        layout = dict(ladder=dict(id="hyperladder-50bp"), gels=[g])
+        res = pipeline.analyse(layout)
+        assert [r["lane"] for r in res["lanes"]] == [2, 3]
+        for r in res["lanes"]:
+            assert r["call"] == "Not read" and r["call"] != "No band"
+            assert r["noise"] is None and r["snr"] is None and r["size_bp"] == ""
+            assert "not read" in r["flags"].lower()
+        json.dumps(res, allow_nan=False)      # no NaN anywhere
+        df = report.lanes_frame(res)
+        assert set(df["Call"]) == {"Not read"}
+        summ = report.samples_frame(res)
+        assert set(summ["Summary"]) == {"Not read"}
+
+
+def test_detect_notes_name_unread_rows():
+    row = _gel_with_unread_row()
+    ok = dict(_empty_row(), index=2, y_start=100.0, y_end=160.0)
+    g = dict(name="Gel 1", image="x", box=[0, 0, 300, 240], rows=[row, ok])
+    review = pipeline._flag_unread_rows([g])
+    assert g["notes"] == ["Row 1 not read: under 3 px of run region below the wells."]
+    assert len(review) == 1 and "Gel 1 row 1 not read" in review[0]
+    # and the figure prints them
+    notes = render._figure_notes(g, dict(), ladders.load("hyperladder-50bp"), False)
+    assert g["notes"][0] in notes
+
+
+def test_detect_end_to_end_cropped_panel():
+    # a synthetic tight crop: no crash, and any unread row is reported twice
+    # (review list and figure notes) and drawn on the QC strip
+    from PIL import Image
+    a = _cropped_bands(300, 400)
+    with tempfile.TemporaryDirectory() as tmp:
+        img = os.path.join(tmp, "gel.png")
+        Image.fromarray(a.astype(np.uint8)).save(img)
+        pm = os.path.join(tmp, "map.csv")
+        with open(pm, "w") as fh:
+            fh.write("Gel,Row,Well,Sample,Replicate,Target,Type\n1,1,1,L,,,ladder\n")
+        lay = pipeline.detect([img], pm, "hyperladder-50bp")
+        g = lay["gels"][0]
+        unread = [r for r in g["rows"] if not has_run_region(r)]
+        assert len(g["notes"]) == len(unread)
+        assert sum("not read" in m for m in lay["review"]) == len(unread)
+        for r in g["rows"]:
+            qc.lane_strips(g, r, os.path.join(tmp, f"s{r['index']}.png"))
+
+
+def test_lane_strip_marks_unread_lanes():
+    a = _cropped_bands()
+    row = _gel_with_unread_row()
+    row["y_start"], row["y_end"] = 100.0, 101.0     # strip is drawable, run region is not
+    with tempfile.TemporaryDirectory() as tmp:
+        img = os.path.join(tmp, "gel.png")
+        from PIL import Image
+        Image.fromarray(a.astype(np.uint8)).save(img)
+        g = dict(name="Gel 1", image=img, invert=False, box=[0, 0, a.shape[1], a.shape[0]], rows=[row])
+        unread = np.array(Image.open(qc.lane_strips(g, row, os.path.join(tmp, "u.png"))).convert("RGB"))
+        row["y_end"] = 160.0
+        read = np.array(Image.open(qc.lane_strips(g, row, os.path.join(tmp, "r.png"))).convert("RGB"))
+    red = lambda im: int(((im[..., 0] > 150) & (im[..., 1] < 60) & (im[..., 2] < 60)).sum())  # noqa: E731
+    assert red(unread) > 50 and red(read) == 0
 
 
 def run():

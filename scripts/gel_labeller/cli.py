@@ -17,6 +17,7 @@ import sys
 from . import __version__, ladders, pipeline, platemap, qc, render, report
 
 NO_BAND = "No band"
+NOT_READ = "Not read"
 
 
 def _slug(s: str) -> str:
@@ -106,12 +107,13 @@ def cmd_render(a, layout=None):
     for p in figs:
         print("  " + p)
     print(f"Results: {xlsx_p}\n         {csv_p}")
-    n = {"Band": 0, "Faint": 0, NO_BAND: 0}
+    n = {"Band": 0, "Faint": 0, NO_BAND: 0, NOT_READ: 0}
     for r in res["lanes"]:
         if r["type"] in ("sample", "pc"):
             n[r["call"]] = n.get(r["call"], 0) + 1
-    print(f"Sample lanes: {n['Band']} band, {n['Faint']} faint, {n[NO_BAND]} no band.")
-    ncs = [r for r in res["lanes"] if r["type"] == "nc" and r["call"] != NO_BAND]
+    print(f"Sample lanes: {n['Band']} band, {n['Faint']} faint, {n[NO_BAND]} no band"
+          + (f", {n[NOT_READ]} not read." if n[NOT_READ] else "."))
+    ncs = [r for r in res["lanes"] if r["type"] == "nc" and r["call"] in ("Band", "Faint")]
     if ncs:
         print("Negative controls with a band: " + ", ".join(f"{r['label']} (well {r['well']})" for r in ncs))
     _print_review(layout)

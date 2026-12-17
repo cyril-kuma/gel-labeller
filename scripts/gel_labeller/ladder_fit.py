@@ -123,13 +123,28 @@ def _unmatched(ys, prof, d, pk, pos, status, extent, lowest):
     return stray, between
 
 
+# A comb row needs this many pixels of run region below the wells to be read.
+# One condition and one wording, shared by the detect review note, the figure
+# note, the QC strips, the band analysis and call_ladder.
+MIN_RUN_PX = 3
+NO_RUN_REGION = f"under {MIN_RUN_PX} px of run region below the wells"
+
+
+def has_run_region(row_or_y_start, y_end=None) -> bool:
+    """True when a row has enough run region to read. Takes a row dict or
+    (y_start, y_end)."""
+    if y_end is None:
+        row_or_y_start, y_end = row_or_y_start["y_start"], row_or_y_start["y_end"]
+    return y_end - row_or_y_start >= MIN_RUN_PX
+
+
 def call_ladder(a: np.ndarray, lane: dict, ladder: Ladder, d: float,
                 y_start: float, y_end: float) -> dict:
     """Return {'bands': {bp: {'y':..,'status':..}}, 'flags': [...], 'merged': [...]}."""
     ys = np.arange(y_start, y_end, 1.0)
-    if len(ys) < 3:
+    if not has_run_region(y_start, y_end):
         return dict(bands={int(s): dict(y=None, status="missing") for s in ladder.sizes},
-                    flags=["No run region below the wells: the ladder cannot be read."], merged=[])
+                    flags=[f"Ladder not read: {NO_RUN_REGION}."], merged=[])
     prof, cands = _candidates(a, lane, ys, d)
     sig = ndi.gaussian_filter1d(prof, 1.0)
     flags: list[str] = []
