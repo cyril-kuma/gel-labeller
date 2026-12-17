@@ -4,7 +4,7 @@ This is the reasoning behind each step, so a result that looks wrong can be trac
 
 ## 1. Gel, combs and wells (`detect.py`)
 
-The gel is the largest bright region of the image (Otsu threshold on a smoothed copy). If no such region is found, or it covers less than 30 % of the image (a picture cropped tight to the gel, where the largest bright region is a block of bands), the whole image is used. Comb rows are found by projecting horizontal-gradient energy along slightly tilted lines (−6° to +6°): a comb is the only feature that gives a strong, sharply periodic signal across the gel. A candidate row is kept only if the intensity profile along it repeats with an autocorrelation of at least 0.7.
+The gel is the largest bright region of the image (Otsu threshold on a smoothed copy). If no row or column of that region passes the test (a picture cropped so tight that nothing is left to select), the whole image is used; a gel with a dark surround keeps its own box however small it is in the frame. Comb rows are found by projecting horizontal-gradient energy along slightly tilted lines (−6° to +6°): a comb is the only feature that gives a strong, sharply periodic signal across the gel. A candidate row is kept only if the intensity profile along it repeats with an autocorrelation of at least 0.7.
 
 Along each comb, the well spacing comes from the autocorrelation peak, and a regular grid is fitted to the dark wells. The wells kept are the longest unbroken run of grid points where the well is darker than the gaps either side. Their x positions are refitted as a straight line, since a comb is rigid. A well's vertical centre is the darkness-weighted centroid, because wells often show as two dark bars.
 
@@ -53,6 +53,7 @@ A peak becomes a band only if it spans the lane: left, centre and right must all
 | Band | signal/noise ≥ 8 and no taller than 0.6 lane widths |
 | Faint | signal/noise ≥ 5, or a strong but diffuse peak |
 | No band | nothing that passes the checks above the size cutoff |
+| Not read | the row has under 3 px of run region below the wells, so nothing was looked at; not the same as No band |
 
 Features taller than one lane width are treated as smear, not bands. Bands below the size cutoff (default 200 bp, or half the smallest expected size) are listed separately as possible primer dimer and do not count as amplification.
 

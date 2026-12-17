@@ -4,6 +4,7 @@ from __future__ import annotations
 import pandas as pd
 
 NO_BAND = "No band"
+NOT_READ = "Not read"
 
 LANE_COLS = [
     ("gel", "Gel"), ("row", "Row"), ("lane", "Lane"), ("well", "Well"), ("sample", "Sample"),
@@ -36,9 +37,12 @@ def samples_frame(results: dict) -> pd.DataFrame:
     out = []
     for (sample, target), rs in groups.items():
         rs = sorted(rs, key=lambda r: str(r.get("replicate") or ""))
-        calls = [r["call"] for r in rs]
+        all_calls = [r["call"] for r in rs]
+        calls = [c for c in all_calls if c != NOT_READ]
         sizes = [r["size_value"] for r in rs if r["call"] != NO_BAND and r.get("size_value")]
-        if all(c == NO_BAND for c in calls):
+        if not calls:
+            summary = "Not read"
+        elif all(c == NO_BAND for c in calls):
             summary = "Not amplified"
         elif all(c == "Band" for c in calls):
             summary = "Amplified"
@@ -46,7 +50,7 @@ def samples_frame(results: dict) -> pd.DataFrame:
             summary = "Amplified in some replicates"
         else:
             summary = "Faint only"
-        if rs[0]["type"] == "nc":
+        if rs[0]["type"] == "nc" and calls:
             summary = "Clean" if all(c == NO_BAND for c in calls) else "Band present: check for contamination"
         row = dict(Sample=sample, Target=target or "", Type=rs[0]["type"], Summary=summary,
                    Replicates=len(rs))
@@ -57,6 +61,8 @@ def samples_frame(results: dict) -> pd.DataFrame:
             row[f"R{rep} well"] = r.get("well")
         if len(sizes) >= 2 and max(sizes) - min(sizes) > 0.1 * max(sizes):
             row["Notes"] = "Replicate sizes differ by more than 10%."
+        if calls and len(calls) < len(all_calls):
+            row["Notes"] = " ".join(x for x in (row.get("Notes"), f"{len(all_calls) - len(calls)} replicate(s) not read.") if x)
         out.append(row)
     return pd.DataFrame(out)
 

@@ -11,7 +11,7 @@ from .bands import (corrected_profile, find_lane_bands, ladder_profile, lateral,
                     robust_noise, spans_lane)
 from .detect import analyse_rows
 from .imaging import gel_box, load_gray
-from .ladder_fit import Calibration, call_ladder
+from .ladder_fit import NO_RUN_REGION, Calibration, call_ladder, has_run_region
 
 
 # --------------------------------------------------------------------------- mapping
@@ -147,10 +147,7 @@ def detect(images: list[str], plate_map: str, ladder_spec: str, names: list[str]
             ", ".join(f"row {r['index']} {r['n_wells']} wells" for r in rws))
         gels.append(dict(index=gi + 1, name=name, image=os.path.abspath(path), invert=invert,
                          size=[int(a.shape[1]), int(a.shape[0])], box=[int(v) for v in box], rows=rws))
-    review = [f"{g['name']} row {r['index']}: the gel area ends at or above the lanes' start "
-              f"(y {r['y_end']:.0f} <= {r['y_start']:.0f}), so there is no run region to read. "
-              "Check the comb row and the image crop."
-              for g in gels for r in g["rows"] if r["y_end"] - r["y_start"] < 3]
+    review = _flag_unread_rows(gels)
     review += map_lanes(gels, entries, kind)
     review += check_ladders(gels)
     review += _call_all_ladders(gels, lad)
@@ -161,6 +158,18 @@ def detect(images: list[str], plate_map: str, ladder_spec: str, names: list[str]
         ladder=dict(id=lad.id, name=lad.name, catalogue=lad.catalogue, lot=lad.lot),
         targets=targets or [], overrides={str(k): v for k, v in (overrides or {}).items()},
         gels=gels, review=review)
+
+
+def _flag_unread_rows(gels: list[dict]) -> list[str]:
+    """Name every row with no run region: in g['notes'] (printed under the
+    labelled figure) and in the returned review lines."""
+    review = []
+    for g in gels:
+        unread = [r for r in g["rows"] if not has_run_region(r)]
+        g["notes"] = [f"Row {r['index']} not read: {NO_RUN_REGION}." for r in unread]
+        review += [f"{g['name']} row {r['index']} not read: {NO_RUN_REGION}. "
+                   "Check the comb row and the image crop." for r in unread]
+    return review
 
 
 def _call_all_ladders(gels: list[dict], lad) -> list[str]:
@@ -261,6 +270,7 @@ def size_at(cals: list[tuple[int, Calibration]], lane_index: int,
 
 
 NO_BAND = "No band"
+NOT_READ = "Not read"   # the row has no run region: nothing was looked at
 
 DEFAULTS = dict(min_product=200.0, band_snr=8.0, faint_snr=5.0, tolerance=0.1)
 
@@ -284,6 +294,10 @@ def analyse(layout: dict, min_product: float = DEFAULTS["min_product"],
         cals_by_row = row_calibrations(g)
         for row in g["rows"]:
             d = row["spacing"]
+            if not has_run_region(row):
+                results += [_not_read_result(g, row, ln, lad) for ln in row["lanes"]
+                            if not ln.get("use_as_ladder")]
+                continue
             ys = np.arange(row["y_start"], row["y_end"], 1.0)
             cals = cals_by_row.get(row["index"]) or []
             borrowed = None
@@ -345,6 +359,15 @@ def analyse(layout: dict, min_product: float = DEFAULTS["min_product"],
     return dict(lanes=results, settings=dict(min_product=min_product, band_snr=band_snr,
                                              faint_snr=faint_snr, tolerance=tolerance,
                                              expected=expected or {}))
+
+
+def _not_read_result(g, row, ln, lad) -> dict:
+    """A lane in a row with no run region: never read, so not 'No band', and
+    there is no noise to report."""
+    res = _lane_result(g, row, ln, [], [], 0.0, 0.0, None, None, 0, 0, None, 0, lad)
+    res.update(call=NOT_READ, snr=None, noise=None,
+               flags=" ".join(f for f in (res["flags"], f"Not read: {NO_RUN_REGION}.") if f))
+    return res
 
 
 def _fmt_bp(b, lad):
