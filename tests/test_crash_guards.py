@@ -121,6 +121,47 @@ def test_analyse_unread_row_is_not_read_not_no_band():
         assert set(summ["Summary"]) == {"Not read"}
 
 
+def test_check_ladders_does_not_judge_unread_row():
+    # a plate-map ladder in a row that was never looked at is not a failed ladder
+    row = _gel_with_unread_row()
+    for ln in row["lanes"]:
+        ln["ladder_like"] = False
+        ln.setdefault("label", ln["type"])
+    g = dict(name="Gel 1", rows=[row])
+    assert pipeline.check_ladders([g]) == []
+    lane = row["lanes"][0]
+    assert lane["label"] != "Ladder*" and lane["mismatch"] is None and not lane["use_as_ladder"]
+
+
+def test_unread_row_does_not_shift_well_alignment():
+    # an unread row has no ladder-like lanes; that must not push the running
+    # well numbers past a leading NA to dodge the plate-map ladder
+    from gel_labeller import platemap
+    E = platemap.Entry
+    entries = [E(sample="", type="empty", well=1), E(sample="L", type="ladder", well=2),
+               E(sample="S1", type="sample", replicate="1", target="T", well=3)]
+    row = _gel_with_unread_row()
+    for ln in row["lanes"]:
+        ln["ladder_like"] = False
+    g = dict(name="Gel 1", rows=[row])
+    pipeline.map_lanes([g], entries, "running")
+    assert [ln["well"] for ln in row["lanes"]] == [1, 2, 3]
+
+
+def test_unread_row_skips_empty_and_unloaded_lanes():
+    a = _cropped_bands()
+    row = _gel_with_unread_row()
+    row["lanes"][0].update(type="unloaded", use_as_ladder=False)
+    row["lanes"][1]["type"] = "empty"
+    with tempfile.TemporaryDirectory() as tmp:
+        img = os.path.join(tmp, "gel.png")
+        from PIL import Image
+        Image.fromarray(a.astype(np.uint8)).save(img)
+        g = dict(name="Gel 1", image=img, invert=False, box=[0, 0, a.shape[1], a.shape[0]], rows=[row])
+        res = pipeline.analyse(dict(ladder=dict(id="hyperladder-50bp"), gels=[g]))
+        assert [r["lane"] for r in res["lanes"]] == [3]
+
+
 def test_detect_notes_name_unread_rows():
     row = _gel_with_unread_row()
     ok = dict(_empty_row(), index=2, y_start=100.0, y_end=160.0)

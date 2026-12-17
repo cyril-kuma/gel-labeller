@@ -23,9 +23,11 @@ def _lane_set(lane: dict, e: platemap.Entry | None) -> None:
                 target=e.target, replicate=e.replicate)
 
 
-def _row_agreement(lanes, ents) -> float:
+def _row_agreement(row, ents) -> float:
+    if not has_run_region(row):
+        return 0.0
     sc = 0.0
-    for ln, e in zip(lanes, ents):
+    for ln, e in zip(row["lanes"], ents):
         if e is None:
             sc -= 1.0 if ln["ladder_like"] else 0.0
             continue
@@ -69,7 +71,7 @@ def map_lanes(gels: list[dict], entries: list[platemap.Entry], kind: str) -> lis
                     break
                 ents = [entries[p + skip + k] if p + skip + k < len(entries) else None
                         for k in range(len(lanes))]
-                sc = _row_agreement(lanes, ents)
+                sc = _row_agreement(row, ents)
                 if best is None or sc > best[0]:
                     best = (sc, skip, ents)
             sc, skip, ents = best
@@ -96,11 +98,14 @@ def check_ladders(gels: list[dict]) -> list[str]:
     review = []
     for g in gels:
         for row in g["rows"]:
+            unread = not has_run_region(row)
             for ln in row["lanes"]:
                 where = f"{g['name']} row {row['index']} lane {ln['index']}" + \
                         (f" (well {ln['well']})" if ln.get("well") else "")
                 ln["use_as_ladder"] = False
                 ln["mismatch"] = None
+                if unread:
+                    continue
                 if ln["type"] == "ladder" and ln["ladder_like"]:
                     ln["use_as_ladder"] = True
                 elif ln["type"] == "ladder":
@@ -296,7 +301,7 @@ def analyse(layout: dict, min_product: float = DEFAULTS["min_product"],
             d = row["spacing"]
             if not has_run_region(row):
                 results += [_not_read_result(g, row, ln, lad) for ln in row["lanes"]
-                            if not ln.get("use_as_ladder")]
+                            if not ln.get("use_as_ladder") and ln.get("type") not in ("empty", "unloaded")]
                 continue
             ys = np.arange(row["y_start"], row["y_end"], 1.0)
             cals = cals_by_row.get(row["index"]) or []
