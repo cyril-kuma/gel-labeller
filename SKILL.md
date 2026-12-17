@@ -77,6 +77,7 @@ Open `qc/lanes_<gel>_row<N>.png` and compare the marked calls with the strips: r
 | Band | a compact band at least 8× the row's background noise, spanning the lane |
 | Faint | weaker (5× to 8×) or diffuse; real signal, but treat it as weak evidence |
 | No band | nothing above the size cutoff passes the checks |
+| Not read | the comb row has under 3 px of run region below the wells (a tightly cropped picture), so the lane was never looked at. It is not "No band": the figure notes name the row and the QC lane strips mark its lanes "not read" |
 
 The size cutoff is 200 bp by default (half the smallest expected size when expected sizes are given). Anything smaller is listed separately as possible primer dimer and doesn't count as amplification. Spots that don't span the lane (dust, a streak from a damaged well, glare from the neighbouring ladder) are ignored and noted. A band in a negative control is flagged as possible contamination. Sizes are read against the ladders on both sides of the lane, so they're approximate: expect ±5 to 10% on a 1.5% gel, and more for faint bands. The thresholds come from two gels checked lane by lane (November 2026). They can be changed with `--band-snr`, `--faint-snr` and `--min-product`; `references/method.md` explains each step.
 

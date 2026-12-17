@@ -42,17 +42,24 @@ def otsu(values: np.ndarray) -> float:
 
 
 def gel_box(a: np.ndarray) -> tuple[int, int, int, int]:
-    """Bounding box (x0, y0, x1, y1) of the gel: the largest bright region."""
+    """Bounding box (x0, y0, x1, y1) of the gel: the largest bright region.
+
+    Falls back to the whole image only when no row or column of the region
+    passes the test (a picture cropped so tight that nothing is left to
+    select); a gel with a dark surround always keeps its own box."""
+    h, w = a.shape
+    whole = (0, 0, w, h)
     s = ndi.gaussian_filter(a, 6)
     mask = s > otsu(s)
     lab, n = ndi.label(mask)
     if n == 0:
-        h, w = a.shape
-        return 0, 0, w, h
+        return whole
     sizes = ndi.sum(mask, lab, range(1, n + 1))
     keep = lab == (int(np.argmax(sizes)) + 1)
     rows = np.where(keep.mean(axis=1) > 0.3)[0]
     cols = np.where(keep.mean(axis=0) > 0.3)[0]
+    if len(rows) == 0 or len(cols) == 0:
+        return whole
     return int(cols[0]), int(rows[0]), int(cols[-1]) + 1, int(rows[-1]) + 1
 
 

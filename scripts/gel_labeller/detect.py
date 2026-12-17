@@ -6,6 +6,7 @@ from scipy import ndimage as ndi
 from scipy.signal import find_peaks
 
 from .imaging import comb_profile, lane_profile
+from .ladder_fit import has_run_region
 
 ACF_MIN = 0.7          # periodicity needed along a line to call it a comb
 ANGLES = np.arange(-6.0, 6.01, 0.25)
@@ -217,8 +218,12 @@ def analyse_rows(a: np.ndarray, box, expected_rows: int | None = None) -> list[d
         d = wells["spacing"]
         y_end = (combs[r + 1]["y"] - 0.6 * d) if r + 1 < len(combs) else box[3] - 0.15 * d
         y_start = max(wells["y"]) + 0.8 * d
-        shear = row_shear(a, wells, y_end)
-        scores = [ladder_score(a, x, y, shear, d, y_start, y_end) for x, y in zip(wells["x"], wells["y"])]
+        if has_run_region(y_start, y_end):
+            shear = row_shear(a, wells, y_end)
+            scores = [ladder_score(a, x, y, shear, d, y_start, y_end) for x, y in zip(wells["x"], wells["y"])]
+        else:
+            shear = 0.0
+            scores = [dict(peaks=0, contrast=0.0, offset=0.0) for _ in wells["x"]]
         med = float(np.median([s["contrast"] for s in scores])) or 1.0
         lanes = []
         for k, (x, y, sc) in enumerate(zip(wells["x"], wells["y"], scores)):

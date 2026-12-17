@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
 
 from .imaging import load_gray
+from .ladder_fit import NO_RUN_REGION, has_run_region
 from .render import _font
 
 NO_BAND = "No band"
@@ -68,6 +69,15 @@ def lane_strips(g: dict, row: dict, out_path: str, calls: list[dict] | None = No
     ys = np.arange(row["y_start"] - 0.4 * dd, row["y_end"], 1.0)
     lanes = [ln for ln in row["lanes"] if ln.get("type") != "unloaded" or ln.get("ladder_like")]
     W = int(round(dd))
+    unread = not has_run_region(row)
+    if not lanes or len(ys) == 0:
+        # nothing to cut out (no lanes, or no run region below the wells)
+        im = Image.new("RGB", (400, 60), "white")
+        if unread:
+            ImageDraw.Draw(im).text((6, 20), f"Row {row['index']} not read: {NO_RUN_REGION}",
+                                    font=_font("medium", 13), fill=(200, 0, 0))
+        im.save(out_path)
+        return out_path
     blocks = []
     for ln in lanes:
         xs = ln["x0"] + ln["slant"] * (ys - ln["y0"])
@@ -88,7 +98,12 @@ def lane_strips(g: dict, row: dict, out_path: str, calls: list[dict] | None = No
         if kind:
             d.text((x + 3, 24), kind, font=fs, fill=(80, 80, 80))
         c = cm.get((row["index"], ln["index"]))
-        if c and c["call"] != NO_BAND and c.get("band_y") is not None:
+        if unread:
+            # never read: distinct from a lane read as "No band"
+            d.text((x + 3, 44), "not read", font=fs, fill=(200, 0, 0))
+            d.line([(x + 2, top + 2), (x + W - 2, im.height - 2)], fill=(200, 0, 0), width=2)
+            d.line([(x + 2, im.height - 2), (x + W - 2, top + 2)], fill=(200, 0, 0), width=2)
+        elif c and c["call"] != NO_BAND and c.get("band_y") is not None:
             yy = c["band_y"] - ys[0] + top
             col = (255, 60, 60) if c["call"] == "Band" else (255, 190, 0)
             d.line([(x + 1, yy), (x + 6, yy)], fill=col, width=3)
