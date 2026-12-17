@@ -47,9 +47,40 @@ def test_hyperladder_50bp_anchors_unchanged():
     assert lad.anchor_pool == 4              # need + 2, as before anchor_bands existed
 
 
+HL1KB_IDS = ["hyperladder-1kb", "HyperLadder 1kb", "hyperladder 1 kb", "hl1kb", "BIO-33053",
+             "BIO-33025", "BIO-33026", "bio-33053", "hyperladder_1kb"]
+HL1KB_SIZES = [10037, 8000, 6000, 5000, 4000, 3000, 2500, 2000, 1500, 1000, 800, 600, 400, 200]
+
+
+def test_hyperladder_1kb_resolves_by_every_identifier():
+    for spec in HL1KB_IDS:
+        assert ladders.load(spec).id == "hyperladder-1kb", spec
+    assert ladders.load("BIO-33026").catalogue == "BIO-33026"
+    assert ladders.load("hl1kb", catalogue="BIO-33053", lot="L7").describe() == \
+        "HyperLadder 1kb, cat. BIO-33053, lot L7"
+
+
+def test_hyperladder_1kb_bands_and_anchors():
+    """Insert PI-50092 V5: 14 bands, 10037 and 1000 bp at 100 ng, the
+    1500/1517 bp doublet 15 + 15 ng. The two 100 ng bands anchor the call with
+    the default rule; no anchor_bands."""
+    lad = ladders.load("hyperladder-1kb")
+    assert lad.sizes == HL1KB_SIZES
+    assert lad.ng == {10037: 100, 8000: 80, 6000: 60, 5000: 50, 4000: 40, 3000: 30, 2500: 25,
+                      2000: 20, 1500: 30, 1000: 100, 800: 80, 600: 60, 400: 40, 200: 20}
+    assert lad.reference == [10037, 1000]
+    assert lad.anchors == []
+    assert lad.primary == [10037, 1000]
+    assert lad.anchor_pool == 4
+    assert lad.doublets == {1500}
+    # 80 ng beside each 100 ng anchor: brightness cannot tell a call one band off
+    assert not lad.anchors_outweigh_neighbours
+    assert ladders.load("hyperladder-50bp").anchors_outweigh_neighbours
+
+
 def test_ladders_listed():
     ids = [l.id for l in ladders.available()]
-    assert "hyperladder-50bp" in ids and "hyperladder-100bp" in ids
+    assert {"hyperladder-50bp", "hyperladder-100bp", "hyperladder-1kb"} <= set(ids)
 
 
 def test_bad_anchor_bands_rejected():
@@ -204,6 +235,49 @@ def test_hyperladder_50bp_synthetic_lane():
         assert not [f for f in call["flags"] if f.startswith(WRONG_BANDS)]
 
 
+def _hl1kb_bands():
+    """HyperLadder 1kb with the doublet drawn as two bands that run together."""
+    lad = ladders.load("hyperladder-1kb")
+    return lad, [(s, n) for s, n in lad.ng.items() if s != 1500] + [(1500, 15), (1517, 15)]
+
+
+def test_hyperladder_1kb_synthetic_lane():
+    """Anchors and 8000 to 400 bp are placed, the doublet between 1517 and
+    1500 bp. 200 bp (20 ng, after the widest gap) may be missed by the outward
+    walk, but it is never reported as merged into 400 bp."""
+    lad, bands = _hl1kb_bands()
+    for sd0, grow in [(2.2, 0.8), (3.0, 1.0), (3.5, 1.5), (4.0, 1.0)]:
+        for seed in range(3):
+            call = _call(_lane(bands, 10037, 200, seed, sd0, grow), lad)
+            where = f"sd {sd0}+{grow}, seed {seed}"
+            assert call["bands"][10037]["status"] == "anchor", where
+            assert call["bands"][1000]["status"] == "anchor", where
+            _check(call, {s: Y0 + _mig(s, 10037, 200) for s in HL1KB_SIZES if s not in (1500, 200)}, 2.0)
+            y1500 = call["bands"][1500]["y"]
+            assert Y0 + _mig(1517, 10037, 200) - 1.5 <= y1500 <= Y0 + _mig(1500, 10037, 200) + 1.5, where
+            assert call["merged"] == [], where
+            assert call["bands"][200]["status"] in ("detected", "missing"), where
+            assert not [f for f in call["flags"] if f.startswith(("No ladder", "Reference", "Band order"))], where
+
+
+def test_hyperladder_1kb_saturated_flagged_when_shifted():
+    """Published 1kb ladders are often over-exposed: the 10-4 kb bands and
+    1000/800/600 bp saturate to the same height and the anchors can land one
+    or more bands off. Every such lane must reach the review list."""
+    lad, bands = _hl1kb_bands()
+    shifted = 0
+    for sat in (60, 80, 100, 140):
+        for sd0, grow in [(2.2, 0.8), (3.0, 1.0), (3.5, 1.5)]:
+            for seed in range(2):
+                img = np.clip(_lane(bands, 10037, 200, seed, sd0, grow), 0, sat)
+                call, review = _review(img, lad)
+                ok = all(abs(call["bands"][s]["y"] - Y0 - _mig(s, 10037, 200)) <= 2.0 for s in (10037, 1000))
+                if not ok:
+                    shifted += 1
+                    assert any(WRONG_BANDS in m for m in review), f"saturation {sat}, sd {sd0}, seed {seed}"
+    assert shifted, "no saturated lane shifted; the test no longer reaches a shifted anchor pair"
+
+
 # ---- sample size labels
 
 def _ladder_call(lad, top, bottom, missing=()):
@@ -232,6 +306,19 @@ def test_hyperladder_100bp_below_doublet_labelled_lt300():
     full = _ladder_call(lad, 1013, 100)
     assert _size_label(lad, [(1, full)], 1013, 100, 200)[0] == "200"
     assert _size_label(lad, [(1, full)], 1013, 100, 80)[0] == "<100"
+
+
+def test_hyperladder_1kb_size_labels():
+    """200 bp is often not found (see the synthetic lane test); sizing then
+    stops at 400 bp, so a 300 bp band reads "<400", not "<200"."""
+    lad = ladders.load("hyperladder-1kb")
+    call = _ladder_call(lad, 10037, 200, missing=(200,))
+    label, est = _size_label(lad, [(1, call)], 10037, 200, 300)
+    assert label == "<400" and est < 400
+    full = _ladder_call(lad, 10037, 200)
+    assert _size_label(lad, [(1, full)], 10037, 200, 200)[0] == "200"
+    assert _size_label(lad, [(1, full)], 10037, 200, 2000)[0] == "2000"
+    assert _size_label(lad, [(1, full)], 10037, 200, 150)[0] == "<200"
 
 
 def test_hyperladder_50bp_size_labels():

@@ -1,0 +1,31 @@
+{
+  "id": "hyperladder-1kb",
+  "name": "HyperLadder 1kb",
+  "aliases": ["hyperladder 1 kb", "hyperladder 1000bp", "hl1kb"],
+  "manufacturer": "Meridian Bioscience (Bioline)",
+  "catalogue_numbers": {
+    "BIO-33053": "100 lanes",
+    "BIO-33025": "200 lanes",
+    "BIO-33026": "500 lanes"
+  },
+  "load_volume_ul": 5,
+  "recommended_gel": "1% (w/v) agarose",
+  "bands": [
+    {"bp": 10037, "ng": 100},
+    {"bp": 8000, "ng": 80},
+    {"bp": 6000, "ng": 60},
+    {"bp": 5000, "ng": 50},
+    {"bp": 4000, "ng": 40},
+    {"bp": 3000, "ng": 30},
+    {"bp": 2500, "ng": 25},
+    {"bp": 2000, "ng": 20},
+    {"bp": 1500, "ng": 30, "doublet": true, "note": "1500/1517 bp doublet, 15 + 15 ng; runs as one band and is calibrated as 1500 bp"},
+    {"bp": 1000, "ng": 100},
+    {"bp": 800, "ng": 80},
+    {"bp": 600, "ng": 60},
+    {"bp": 400, "ng": 40},
+    {"bp": 200, "ng": 20}
+  ],
+  "reference_bands": [10037, 1000],
+  "source": "Product insert PI-50092 V5 band chart (5 ul per lane; gel % not stated on the chart, the insert recommends 1% agarose for 500-10,000 bp), https://www.meridianbioscience.com/uploads/ls-uploads/bioline/pm-phg/pi-50092_hyperladder_1kb_v5.pdf, and https://www.bioline.com/hyperladder-1kb.html"
+}

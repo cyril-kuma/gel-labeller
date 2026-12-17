@@ -17,10 +17,11 @@ Method
 6. If the smallest bands are not found and the last band found is broad,
    they are reported as merged with it (for example "100/50"), unless that
    band is a doublet in the ladder JSON, which is broad anyway.
-7. For a ladder with anchor_bands, the anchors are picked by band count,
-   which a shifted pair can also match, for example when bands are narrow
-   compared with the gaps between them, or on a short run with broad bands
-   where 1013 and 900 bp run together. The call is flagged for review when
+7. For a ladder with anchor_bands, or whose anchors carry under twice the
+   DNA of a neighbouring band (HyperLadder 1kb), the anchors are picked by
+   band count or brightness, which a shifted pair can also match, for
+   example when bands are narrow compared with the gaps between them, or on
+   a short run with broad bands where 1013 and 900 bp run together. The call is flagged for review when
    a clear peak down to the lower anchor has no size, or a detected band
    sits where the profile shows no band (between two). This catches many
    shifts but not all: interpolated bands are not checked, nor are peaks
@@ -278,7 +279,8 @@ def call_ladder(a: np.ndarray, lane: dict, ladder: Ladder, d: float,
     ordered = [pos[s] for s in sizes if s in pos and status[s] != "merged"]
     if any(b <= a_ for a_, b in zip(ordered, ordered[1:])):
         flags.append("Band order is not monotonic; check this ladder by eye.")
-    if ladder.anchors:
+    # also HyperLadder 1kb: its anchors are no brighter than a band one off
+    if ladder.anchors or not ladder.anchors_outweigh_neighbours:
         stray, between = _unmatched(ys, prof, d, pk, pos, status, extent, prim[-1])
         why = []
         if stray:
